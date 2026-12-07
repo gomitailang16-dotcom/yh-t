@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CloudMoon Browser</title>
+<style>
+:root{--bg:#141a3a;--bg2:#222b5c;--ink:#eef0ff;--dim:#9aa3d6;--moon:#f6e7b8;--acc:#8fb8ff;--bad:#ff9b9b}
+@media (prefers-color-scheme:light){:root{--bg:#dfe5ff;--bg2:#c3cdf5;--ink:#1a2250;--dim:#4d588f;--acc:#3a63c8;--bad:#b3261e}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:radial-gradient(circle at 20% 10%,var(--bg2),var(--bg) 60%);color:var(--ink);font-family:"Hiragino Maru Gothic ProN","Yu Gothic",system-ui,sans-serif;display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:8px;padding:8px 14px;flex-wrap:wrap}
+.logo{width:22px;height:22px;border-radius:50%;background:var(--moon);box-shadow:inset -6px -3px 0 rgba(0,0,0,.18)}
+h1{font-size:1.05rem;margin:0 6px 0 0}
+input,select,button{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--dim);border-radius:99px;padding:6px 14px}
+input{flex:1;min-width:140px}
+button{cursor:pointer}
+button.p{background:var(--moon);color:#1a2250;border-color:var(--moon);font-weight:700}
+:is(input,select,button,canvas):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.info{display:flex;gap:14px;padding:0 14px 6px;font-size:.82rem;color:var(--dim);flex-wrap:wrap}
+.info b{color:var(--ink)}#err{color:var(--bad)}
+#top[hidden]{display:none}
+main{flex:1;min-height:0;padding:0 8px 8px;display:flex}
+#stage{flex:1;position:relative;background:#05071a;border-radius:14px;overflow:hidden;min-width:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;background:#000;touch-action:none;outline-offset:-2px}
+#bar{position:absolute;top:8px;left:8px;right:8px;z-index:5;display:flex;gap:8px;padding:10px;border-radius:16px;background:var(--bg2);border:1px solid var(--dim);box-shadow:0 8px 24px rgba(0,0,0,.4)}
+#bar[hidden]{display:none}
+#bar input{font-size:16px;background:var(--bg);border-radius:12px;padding:10px 12px}
+#bar button{border-radius:12px;padding:8px 12px;min-width:40px}
+#fab{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:8px;z-index:9}
+#fab button{width:46px;height:46px;border-radius:50%;padding:0;font-size:1.2rem;background:var(--bg2);opacity:.9;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+#fab button[aria-pressed="true"]{background:var(--moon);color:#1a2250}
+dialog{background:var(--bg2);color:var(--ink);border:1px solid var(--dim);border-radius:18px;padding:18px;width:min(92vw,380px)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+#r1{flex-wrap:nowrap;gap:6px;padding:8px 10px}
+#r1 button{padding:6px 11px;flex:none}
+#r1 input{min-width:0}
+.info{font-size:.75rem}
+dialog label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;color:var(--dim)}
+dialog label :is(input,select){width:100%;font-size:16px}
+dialog h2{margin:0 0 12px;font-size:1.05rem}
+dialog .col{display:flex;flex-direction:column;gap:8px}
+#hl{max-height:50vh;overflow:auto;display:flex;flex-direction:column;gap:6px;margin:8px 0}
+#hl button{text-align:left;border-radius:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8rem}
+#hl small{color:var(--dim);margin-right:8px}
+</style>
+</head>
+<body>
+<div id="top">
+<div class="row" id="r1">
+  <span class="logo"></span>
+  <button id="bk" aria-label="戻る">◁</button><button id="fw" aria-label="進む">▷</button><button id="rl" aria-label="再読み込み">↻</button>
+  <input id="addr" type="text" placeholder="URLまたは検索ワード" aria-label="アドレス" spellcheck="false">
+  <button id="hist" aria-label="履歴">🕘</button>
+  <button class="p" id="go">接続</button>
+  <button id="cfg" aria-label="設定">⚙</button>
+</div>
+<div class="info"><span>状態: <b id="st">未接続</b></span><span>Ping: <b id="ping">--</b> ms</span><span>FPS: <b id="fps">--</b></span><span>受信: <b id="kbs">--</b> KB/s</span><span id="rvs" hidden>🔒 復帰: <b id="rvc">0</b>回</span><span id="err"></span></div>
+</div>
+<main><div id="stage"><canvas id="cv" width="1280" height="720" tabindex="0"></canvas>
+<div id="bar" hidden>
+  <input id="txt" placeholder="ここに入力すると、そのまま入力されます" autocomplete="off" aria-label="入力">
+  <button class="p" data-k="Enter" aria-label="Enter">⏎</button><button data-k="Backspace" aria-label="削除">⌫</button><button data-k="Tab">Tab</button>
+</div>
+<div id="fab"><button id="gm" aria-pressed="false" aria-label="ゲームモード">🎮</button><button id="fsb" aria-label="全画面">⛶</button><button id="kb" aria-pressed="false" aria-label="入力バー">⌨</button><button id="tg" aria-pressed="true" aria-label="メニューを開閉">☰</button></div></div></main>
+
+<dialog id="sdlg">
+  <h2>設定</h2>
+  <div class="col">
+    <button id="acct">ログイン</button>
+    <label>APIキー<input id="key" type="text" value="2VJ0rVFVFtgTw47b1eb486cf97a5e8049c51843ba7f011d51" spellcheck="false"></label>
+    <label>リージョン<select id="reg"><option value="auto">自動(最寄り)</option><option value="production-sfo">米国西海岸 (SFO)</option><option value="production-lon">ロンドン (LON)</option><option value="production-ams">アムステルダム (AMS)</option></select></label>
+    <label>表示形式<select id="dev"><option value="ipad">iPad</option><option value="pc" selected>PC</option></select></label>
+    <label>画質<select id="qual"><option value="0">高画質</option><option value="1" selected>標準</option><option value="2">速度優先</option><option value="3">最速</option></select></label>
+    <label>ブラウザの種類<select id="stl"><option value="0">通常</option><option value="1" selected>ステルス(試験的)</option></select></label>
+    <label>サーバー保持時間(ページを閉じても動かし続ける時間)<select id="kt"><option value="600000">10分</option><option value="1800000">30分</option><option value="3600000" selected>1時間</option><option value="21600000">6時間</option></select></label>
+    <label>URL自動復帰<select id="lk"><option value="0">オフ</option><option value="1">オン(勝手に変わったら元のURLへ戻す)</option></select></label>
+    <div class="row" style="padding:0"><button id="fs">全画面</button><button id="scl">閉じる</button></div>
+  </div>
+</dialog>
+<dialog id="dlg">
+  <div class="col" id="loginView">
+    <h2>アカウント</h2>
+    <input id="un" placeholder="ユーザー名" autocomplete="username" aria-label="ユーザー名">
+    <input id="pw" type="password" placeholder="パスワード" autocomplete="current-password" aria-label="パスワード">
+    <div class="row" style="padding:0"><button class="p" id="li">ログイン</button><button id="su">新規登録</button><button id="cl">閉じる</button></div>
+    <small id="dmsg" style="color:var(--bad)"></small>
+  </div>
+  <div class="col" id="userView" hidden>
+    <h2 id="uname"></h2>
+    <small>閲覧履歴・最後に開いたページ・サイトのログイン状態を、このブラウザ内に自動保存しています。</small>
+    <div class="row" style="padding:0"><button id="lo">ログアウト</button><button id="cl2">閉じる</button></div>
+  </div>
+</dialog>
+<dialog id="hdlg">
+  <h2>閲覧履歴</h2><div id="hl"></div>
+  <div class="row" style="padding:0"><button id="hclr">履歴を消す</button><button id="hcl">閉じる</button></div>
+</dialog>
+
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('cv'),cx=cv.getContext('2d');
+let W=1280,H=720,DPR=Math.min(window.devicePixelRatio||1,2),intentional=false,tries=0,lastUrl='',memCk=[];
+let ws=null,seq=0,pend=new Map(),sid=null,pingT=null,saveT=null,manual=false,auto=false,tp=null;
+cx.fillStyle='#05071a';cx.fillRect(0,0,cv.width,cv.height);
+const err=m=>{$('err').textContent=m||''};
+
+/* ---- storage / accounts (this browser only) ---- */
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},
+ set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}},
+ del(k){try{localStorage.removeItem(k)}catch(e){}}};
+let user=null,data=null;
+let pin=ls.get('cm_pin',''),userNavUntil=0,revT=null,reverts=0;
+const lockOn=()=>$('lk').value==='1';
+const epKey=()=>'cm_ep_'+(user||'_guest');
+let chromeVer='131.0.0.0';
+function uaParams(ipad){
+  const L=(navigator.languages&&navigator.languages.length)?navigator.languages:['ja-JP','ja'];
+  const al=L.map((l,i)=>i?l+';q='+Math.max(0.1,1-i*0.1).toFixed(1):l).join(',');
+  if(ipad)return{userAgent:IPAD_UA,acceptLanguage:al,platform:'iPad'};
+  const mj=chromeVer.split('.')[0];
+  return{userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/'+mj+'.0.0.0 Safari/537.36',acceptLanguage:al,platform:'Win32',
+    userAgentMetadata:{brands:[{brand:'Chromium',version:mj},{brand:'Google Chrome',version:mj},{brand:'Not_A Brand',version:'24'}],
+      fullVersionList:[{brand:'Chromium',version:chromeVer},{brand:'Google Chrome',version:chromeVer},{brand:'Not_A Brand',version:'24.0.0.0'}],
+      fullVersion:chromeVer,platform:'Windows',platformVersion:'10.0.0',architecture:'x86',model:'',mobile:false,bitness:'64',wow64:false}};
+}
+const stealthJs=ipad=>`(()=>{
+try{Object.defineProperty(navigator,'webdriver',{get:()=>false})}catch(e){}
+try{Object.defineProperty(navigator,'languages',{get:()=>${JSON.stringify(navigator.languages||['ja-JP','ja'])}})}catch(e){}
+${ipad?'':"try{if(!window.chrome)window.chrome={runtime:{},app:{},csi(){},loadTimes(){}}}catch(e){}"}
+try{if(!navigator.plugins.length)Object.defineProperty(navigator,'plugins',{get:()=>[1,2,3,4,5]})}catch(e){}
+})()`;
+const normU=u=>{try{const x=new URL(u);return x.origin+x.pathname}catch(e){return u}};
+const userNav=()=>{userNavUntil=Date.now()+3000};
+/* URL lock: while ON, any URL change not made from the toolbar is sent back to the pinned URL (repeats every time) */
+function guardUrl(u){
+  if(!u||u==='about:blank')return;
+  if(Date.now()<userNavUntil){pin=u;ls.set('cm_pin',pin);return}
+  if(!lockOn()||!pin||normU(u)===normU(pin)||revT)return;
+  revT=setTimeout(()=>{
+    revT=null;
+    if(!lockOn()||!pin||!sid||normU(lastUrl)===normU(pin))return;
+    reverts++;$('rvc').textContent=reverts;
+    send('Page.navigate',{url:pin}).catch(()=>{});
+  },800);
+}
+const enc=new TextEncoder();
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function hash(pw,salt){
+  const k=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveBits']);
+  return b64(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:150000,hash:'SHA-256'},k,256));
+}
+const save=()=>{if(user)ls.set('cm_data_'+user,data)};
+function setUser(n){
+  user=n;data=ls.get('cm_data_'+n,{last:'',hist:[],cookies:[]});ls.set('cm_cur',n);
+  $('acct').textContent='👤 '+n;
+  if(sid)restore().then(()=>data.last&&(userNav(),send('Page.navigate',{url:data.last})).catch(()=>{}));
+  else if(!ws&&ls.get(epKey(),null))setTimeout(()=>connect(),0);
+}
+async function register(){
+  const n=$('un').value.trim(),p=$('pw').value;
+  if(!n||p.length<4){$('dmsg').textContent='ユーザー名と4文字以上のパスワードを入力してください';return}
+  if(!crypto.subtle){$('dmsg').textContent='このブラウザでは暗号機能が使えません';return}
+  const users=ls.get('cm_users',{});
+  if(users[n]){$('dmsg').textContent='そのユーザー名は既に使われています';return}
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  users[n]={salt:b64(salt),hash:await hash(p,salt)};
+  if(!ls.set('cm_users',users)){$('dmsg').textContent='保存できませんでした';return}
+  done(n);
+}
+async function login(){
+  const n=$('un').value.trim(),p=$('pw').value,u=ls.get('cm_users',{})[n];
+  if(!u||!crypto.subtle||await hash(p,unb64(u.salt))!==u.hash){$('dmsg').textContent='ユーザー名またはパスワードが違います';return}
+  done(n);
+}
+function done(n){$('dmsg').textContent='';$('pw').value='';$('dlg').close();setUser(n)}
+async function logout(){
+  await saveCookies();user=null;data=null;lastUrl='';memCk=[];ls.del('cm_cur');$('acct').textContent='ログイン';$('dlg').close();
+}
+$('acct').onclick=()=>{
+  $('loginView').hidden=!!user;$('userView').hidden=!user;if(user)$('uname').textContent='ログイン中: '+user;
+  $('dlg').showModal();
+};
+$('li').onclick=login;$('su').onclick=register;$('lo').onclick=logout;
+$('cl').onclick=$('cl2').onclick=()=>$('dlg').close();
+$('pw').onkeydown=e=>{if(e.key==='Enter')login()};
+
+/* cookies = the logged-in state of the websites you visited */
+async function saveCookies(){
+  if(!sid)return;
+  try{
+    const r=await send('Network.getAllCookies');
+    memCk=r.cookies.map(c=>({name:c.name,value:c.value,domain:c.domain,path:c.path,secure:c.secure,httpOnly:c.httpOnly,
+      ...(c.sameSite?{sameSite:c.sameSite}:{}),...(!c.session&&c.expires>0?{expires:c.expires}:{})}));
+    if(user){data.cookies=memCk;save()}
+  }catch(e){}
+}
+async function restore(){
+  const ck=(data&&data.cookies.length)?data.cookies:memCk;if(!ck.length)return;
+  try{await send('Network.setCookies',{cookies:ck})}catch(e){}
+}
+function record(url){
+  if(!url||url==='about:blank')return;lastUrl=url;
+  if(!user)return;
+  data.last=url;
+  const h=data.hist;if(!h.length||h[h.length-1].u!==url)h.push({u:url,t:Date.now()});
+  if(h.length>200)h.splice(0,h.length-200);
+  save();
+}
+$('hist').onclick=()=>{
+  const l=$('hl');l.innerHTML='';
+  if(!user){l.textContent='ログインすると履歴が保存されます。'}
+  else if(!data.hist.length){l.textContent='履歴はまだありません。'}
+  else data.hist.slice().reverse().forEach(x=>{
+    const b=document.createElement('button');
+    const s=document.createElement('small');s.textContent=new Date(x.t).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    b.append(s,x.u);b.onclick=()=>{$('hdlg').close();userNav();sid&&send('Page.navigate',{url:x.u}).catch(()=>{})};l.appendChild(b);
+  });
+  $('hdlg').showModal();
+};
+$('hcl').onclick=()=>$('hdlg').close();
+$('hclr').onclick=()=>{if(data){data.hist=[];save()}$('hdlg').close()};
+
+/* ---- frame painting + fps ---- */
+let pendingFrame=null,rafOn=false,frames=0,bytes=0;
+const LV=[{q:85,s:1},{q:70,s:.75},{q:55,s:.5},{q:35,s:.35}];
+const IPAD_UA='Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+function paint(){
+  rafOn=false;const d=pendingFrame;pendingFrame=null;if(!d)return;
+  const url='data:image/jpeg;base64,'+d;
+  if(window.createImageBitmap)fetch(url).then(r=>r.blob()).then(createImageBitmap).then(bm=>{cx.drawImage(bm,0,0,cv.width,cv.height);bm.close();frames++}).catch(()=>{});
+  else{const im=new Image();im.onload=()=>{cx.drawImage(im,0,0,cv.width,cv.height);frames++};im.src=url}
+}
+setInterval(()=>{$('fps').textContent=sid?frames:'--';$('kbs').textContent=sid?Math.round(bytes/1024):'--';frames=0;bytes=0},1000);
+
+/* ---- CDP over WebSocket ---- */
+function send(method,params={},session=true){
+  return new Promise((res,rej)=>{
+    if(!ws||ws.readyState!==1)return rej(new Error('closed'));
+    const id=++seq,m={id,method,params};if(session&&sid)m.sessionId=sid;
+    pend.set(id,{res,rej});ws.send(JSON.stringify(m));
+  });
+}
+const FOCUS_JS=`(()=>{const ed=t=>t&&(t.isContentEditable||(t.tagName==='TEXTAREA')||(t.tagName==='INPUT'&&!/^(button|checkbox|radio|submit|range|color|file|image|reset)$/i.test(t.type||'')));
+addEventListener('focusin',e=>{if(ed(e.target)&&window.cmFocus)cmFocus('1')},true);
+addEventListener('focusout',()=>setTimeout(()=>{if(!ed(document.activeElement)&&window.cmFocus)cmFocus('0')},60),true)})()`;
+
+const GAME_JS=`(()=>{let L=null;
+Element.prototype.requestPointerLock=function(){L=this;try{Object.defineProperty(document,'pointerLockElement',{get:()=>L,configurable:true})}catch(e){}document.dispatchEvent(new Event('pointerlockchange'));return Promise.resolve()};
+document.exitPointerLock=function(){L=null;document.dispatchEvent(new Event('pointerlockchange'))};
+window.__cmMove=(x,y)=>{(L||document).dispatchEvent(new MouseEvent('mousemove',{movementX:x,movementY:y,bubbles:true,cancelable:true,view:window}))}})()`;
+async function pickRegion(){
+  const v=$('reg').value;if(v!=='auto')return v;
+  const rs=['production-sfo','production-lon','production-ams'];
+  const t=await Promise.all(rs.map(async r=>{
+    const t0=performance.now(),c=new AbortController(),to=setTimeout(()=>c.abort(),3000);
+    try{await fetch('https://'+r+'.browserless.io/',{mode:'no-cors',cache:'no-store',signal:c.signal});clearTimeout(to);return performance.now()-t0}
+    catch(e){clearTimeout(to);return 1e9}}));
+  return rs[t.indexOf(Math.min(...t))];
+}
+async function connect(retry){
+  err();disconnect(true);intentional=false;if(retry!==true)tries=0;
+  const k=$('key').value.trim();if(!k){err('APIキーを入力してください');return}
+  const saved=ls.get(epKey(),null);let resumed=false,opened=false,wsUrl;
+  if(saved&&saved.url){
+    resumed=true;wsUrl=saved.url;
+    if(!/[?&]token=/.test(wsUrl))wsUrl+=(wsUrl.includes('?')?'&':'?')+'token='+encodeURIComponent(k);
+    $('st').textContent='サーバーで継続中のセッションに再接続中…';
+  }else{
+    $('st').textContent='最寄りのサーバーを選択中…';
+    const reg=await pickRegion();if(intentional)return;
+    wsUrl='wss://'+reg+'.browserless.io/?token='+encodeURIComponent(k)+($('stl').value==='1'?'&stealth=true':'');
+    $('st').textContent='接続中…';
+  }
+  const w=new WebSocket(wsUrl);ws=w;
+  w.onmessage=e=>{
+    const d=JSON.parse(e.data);
+    if(d.id&&pend.has(d.id)){const p=pend.get(d.id);pend.delete(d.id);d.error?p.rej(new Error(d.error.message)):p.res(d.result)}
+    else if(d.method==='Page.screencastFrame'){
+      const p=d.params;send('Page.screencastFrameAck',{sessionId:p.sessionId}).catch(()=>{});
+      bytes+=p.data.length*.75;pendingFrame=p.data;if(!rafOn){rafOn=true;requestAnimationFrame(paint)}
+    }else if(d.method==='Page.frameNavigated'&&!d.params.frame.parentId){
+      const u=d.params.frame.url;if(document.activeElement!==$('addr'))$('addr').value=u;record(u);guardUrl(u);
+    }else if(d.method==='Page.navigatedWithinDocument'){record(d.params.url);guardUrl(d.params.url)}
+    else if(d.method==='Runtime.bindingCalled'&&d.params.name==='cmFocus'){auto=d.params.payload==='1';if(auto){$('txt').value='';prev=''}showBar(true)}
+  };
+  w.onerror=()=>err('接続エラー。キー・リージョン・プランを確認してください。');
+  w.onclose=ev=>{
+    clearInterval(pingT);clearInterval(saveT);if(ws!==w)return;sid=null;
+    if(intentional)return;
+    if(!opened&&resumed){ls.del(epKey());setTimeout(()=>connect(true),300);return}
+    if(tries<5){tries++;$('st').textContent='切断(コード'+ev.code+')。再接続中 '+tries+'/5…';setTimeout(()=>{if(!intentional)connect(true)},1500)}
+    else $('st').textContent='切断されました(コード'+ev.code+')。「接続」で再開できます';
+  };
+  w.onopen=async()=>{
+    try{
+      const v=await send('Browser.getVersion',{},false);
+      const cm=/Chrome\/([\d.]+)/.exec(v.product||'');if(cm)chromeVer=cm[1];
+      let tid=null;
+      if(resumed){const gt=await send('Target.getTargets',{},false);const pg=(gt.targetInfos||[]).find(x=>x.type==='page');if(pg)tid=pg.targetId}
+      if(!tid){tid=(await send('Target.createTarget',{url:'about:blank'},false)).targetId;resumed=false}
+      const a=await send('Target.attachToTarget',{targetId:tid,flatten:true},false);
+      sid=a.sessionId;opened=true;
+      await send('Page.enable');await send('Runtime.enable');
+      await send('Runtime.addBinding',{name:'cmFocus'}).catch(()=>{});
+      await send('Page.addScriptToEvaluateOnNewDocument',{source:FOCUS_JS});
+      await send('Page.addScriptToEvaluateOnNewDocument',{source:GAME_JS});
+      const SJ=stealthJs($('dev').value==='ipad');
+      await send('Page.addScriptToEvaluateOnNewDocument',{source:SJ});
+      if(resumed)for(const src of [FOCUS_JS,GAME_JS,SJ])await send('Runtime.evaluate',{expression:src}).catch(()=>{});
+      const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if(tz)await send('Emulation.setTimezoneOverride',{timezoneId:tz}).catch(()=>{});
+      await send('Emulation.setLocaleOverride',{locale:navigator.language||'ja-JP'}).catch(()=>{});
+      await send('Emulation.setFocusEmulationEnabled',{enabled:true}).catch(()=>{});
+      await applyView();
+      try{
+        const r=await send('Browserless.reconnect',{timeout:+$('kt').value},false);
+        if(r&&r.browserWSEndpoint)ls.set(epKey(),{url:r.browserWSEndpoint});else err('サーバー保持の情報を取得できませんでした');
+      }catch(e){err('サーバー保持は使えませんでした: '+e.message)}
+      if(resumed){
+        const r=await send('Runtime.evaluate',{expression:'location.href',returnByValue:true}).catch(()=>null);
+        const u=r&&r.result&&r.result.value;
+        if(u&&u!=='about:blank'){$('addr').value=u;record(u);guardUrl(u)}
+      }else{
+        await restore();
+        const startUrl=(lockOn()&&pin)?pin:((data&&data.last)||lastUrl||'https://www.google.com');
+        if(!(lockOn()&&pin))userNav();
+        await send('Page.navigate',{url:startUrl});
+      }
+      tries=0;$('st').textContent=resumed?'接続中(サーバーで継続中のセッションに復帰)':'接続中(クラウドで実行中)';
+      pingT=setInterval(async()=>{const t0=performance.now();try{await send('Browser.getVersion',{},false);$('ping').textContent=Math.round(performance.now()-t0)}catch(e){}},600);
+      saveT=setInterval(saveCookies,2000);
+    }catch(e){if(resumed)ls.del(epKey());err('開始に失敗: '+e.message);$('st').textContent='未接続'}
+  };
+}
+function disconnect(quiet){
+  clearInterval(pingT);clearInterval(saveT);sid=null;auto=false;showBar();
+  if(ws){const w=ws;ws=null;w.onclose=null;try{w.close()}catch(e){}}
+  pend.clear();if(!quiet){$('st').textContent='未接続';$('ping').textContent='--';cx.fillStyle='#05071a';cx.fillRect(0,0,cv.width,cv.height)}
+}
+
+/* ---- viewport follows the screen size so the page is readable ---- */
+function fitSize(){
+  const r=$('stage').getBoundingClientRect();
+  W=Math.max(320,Math.floor(r.width));H=Math.max(240,Math.floor(r.height));
+  cv.width=Math.round(W*DPR);cv.height=Math.round(H*DPR);cx.imageSmoothingQuality='high';
+}
+async function applyView(){
+  fitSize();if(!sid)return;
+  try{
+    await send('Page.stopScreencast').catch(()=>{});
+    const ipad=$('dev').value==='ipad';
+    await send('Emulation.setUserAgentOverride',uaParams(ipad)).catch(()=>{});
+    await send('Emulation.setDeviceMetricsOverride',{width:W,height:H,deviceScaleFactor:DPR,mobile:ipad,screenWidth:W,screenHeight:H});
+    await send('Emulation.setTouchEmulationEnabled',{enabled:ipad,maxTouchPoints:5}).catch(()=>{});
+    await send('Emulation.setEmitTouchEventsForMouse',{enabled:ipad,configuration:'mobile'}).catch(()=>{});
+    await send('Page.startScreencast',{format:'jpeg',quality:LV[+$('qual').value].q,maxWidth:Math.round(cv.width*LV[+$('qual').value].s),maxHeight:Math.round(cv.height*LV[+$('qual').value].s),everyNthFrame:1});
+  }catch(e){}
+}
+let rzT=null;new ResizeObserver(()=>{clearTimeout(rzT);rzT=setTimeout(applyView,250)}).observe($('stage'));
+fitSize();
+
+/* ---- pointer: tap = click only (no keyboard), drag on touch = scroll ---- */
+function pos(e){const r=cv.getBoundingClientRect();return{x:Math.round((e.clientX-r.left)*W/r.width),y:Math.round((e.clientY-r.top)*H/r.height)}}
+const mod=e=>(e.altKey?1:0)|(e.ctrlKey?2:0)|(e.metaKey?4:0)|(e.shiftKey?8:0);
+const bt=['left','middle','right'];
+const mouse=(type,e,x={})=>sid&&send('Input.dispatchMouseEvent',{type,...pos(e),button:bt[e.button]||'left',clickCount:1,modifiers:mod(e),...x}).catch(()=>{});
+cv.addEventListener('pointerdown',e=>{
+  cv.setPointerCapture(e.pointerId);cv.focus({preventScroll:true});
+  if(e.pointerType==='touch'){tp={x:e.clientX,y:e.clientY,ly:e.clientY,sc:false};return}
+  mouse('mousePressed',e,{buttons:1});
+});
+cv.addEventListener('pointermove',e=>{
+  if(document.pointerLockElement===cv)return;
+  if(tp){
+    if(!tp.sc&&Math.hypot(e.clientX-tp.x,e.clientY-tp.y)>8)tp.sc=true;
+    if(tp.sc){const r=cv.getBoundingClientRect();mouse('mouseWheel',e,{deltaX:0,deltaY:(tp.ly-e.clientY)*W/r.width});tp.ly=e.clientY}
+    return;
+  }
+  mouse('mouseMoved',e,{button:'none'});
+});
+cv.addEventListener('pointerup',e=>{
+  if(tp){const t=tp;tp=null;if(!t.sc){mouse('mouseMoved',e,{button:'none'});mouse('mousePressed',e,{buttons:1});mouse('mouseReleased',e)}return}
+  mouse('mouseReleased',e);
+});
+cv.addEventListener('pointercancel',()=>tp=null);
+cv.addEventListener('wheel',e=>{e.preventDefault();mouse('mouseWheel',e,{deltaX:e.deltaX,deltaY:e.deltaY})},{passive:false});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+
+/* ---- keyboard: PC keys go straight to the cloud page; the text bar appears only on demand ---- */
+const VK={Backspace:8,Tab:9,Enter:13,Escape:27,Delete:46,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Home:36,End:35,PageUp:33,PageDown:34};
+function kev(key,code,m,vk,text){
+  const b={key,code,modifiers:m,windowsVirtualKeyCode:vk};
+  send('Input.dispatchKeyEvent',{type:text?'keyDown':'rawKeyDown',...b,...(text?{text}:{})}).catch(()=>{});
+  send('Input.dispatchKeyEvent',{type:'keyUp',...b}).catch(()=>{});
+}
+const MK={Shift:16,Control:17,Alt:18,Meta:91,CapsLock:20};
+cv.addEventListener('keydown',e=>{
+  if(!sid||e.isComposing||e.key==='Process')return;
+  const vk=VK[e.key]||MK[e.key],pr=e.key.length===1&&!e.ctrlKey&&!e.metaKey;
+  if(!vk&&!pr)return;e.preventDefault();
+  const text=pr?e.key:(e.key==='Enter'?'\r':undefined);
+  send('Input.dispatchKeyEvent',{type:text?'keyDown':'rawKeyDown',key:e.key,code:e.code,modifiers:mod(e),autoRepeat:e.repeat,windowsVirtualKeyCode:vk||e.key.toUpperCase().charCodeAt(0),...(text?{text}:{})}).catch(()=>{});
+});
+cv.addEventListener('keyup',e=>{
+  if(!sid)return;
+  const vk=VK[e.key]||MK[e.key]||(e.key.length===1?e.key.toUpperCase().charCodeAt(0):0);
+  if(!vk)return;e.preventDefault();
+  send('Input.dispatchKeyEvent',{type:'keyUp',key:e.key,code:e.code,modifiers:mod(e),windowsVirtualKeyCode:vk}).catch(()=>{});
+});
+/* game mode: local pointer lock -> mouse-look deltas sent to the cloud page */
+let game=false,ldx=0,ldy=0,lraf=false;
+$('gm').onclick=()=>{game=!game;$('gm').setAttribute('aria-pressed',String(game));if(!game&&document.exitPointerLock)document.exitPointerLock()};
+cv.addEventListener('click',()=>{if(game&&cv.requestPointerLock&&document.pointerLockElement!==cv)cv.requestPointerLock()});
+document.addEventListener('mousemove',e=>{
+  if(document.pointerLockElement!==cv||!sid)return;
+  ldx+=e.movementX;ldy+=e.movementY;
+  if(!lraf){lraf=true;requestAnimationFrame(()=>{lraf=false;const x=ldx,y=ldy;ldx=ldy=0;send('Runtime.evaluate',{expression:'window.__cmMove&&__cmMove('+x+','+y+')'}).catch(()=>{})})}
+});
+
+function showBar(focus){
+  const show=manual||auto;$('bar').hidden=!show;$('kb').setAttribute('aria-pressed',String(manual));
+  if(show&&focus&&matchMedia('(pointer:fine)').matches)$('txt').focus();
+}
+$('kb').onclick=()=>{manual=!manual;showBar(true)};
+let prev='';
+const ascii=t=>[...t].every(ch=>ch.charCodeAt(0)<128);
+function typeSync(){
+  const v=$('txt').value;let i=0;
+  while(i<prev.length&&i<v.length&&prev[i]===v[i])i++;
+  for(let n=prev.length-i;n>0;n--)kev('Backspace','Backspace',0,8);
+  const add=v.slice(i);
+  if(add&&sid){
+    if(ascii(add))for(const ch of add)kev(ch,'',0,ch.toUpperCase().charCodeAt(0),ch);
+    else send('Input.insertText',{text:add}).catch(()=>{});
+  }
+  prev=v;
+}
+$('txt').addEventListener('input',e=>{if(!e.isComposing)typeSync()});
+$('txt').addEventListener('compositionend',typeSync);
+$('txt').onkeydown=e=>{
+  if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();if(sid)kev('Enter','Enter',0,13,'\r');$('txt').value='';prev=''}
+};
+document.querySelectorAll('#bar [data-k]').forEach(b=>b.onclick=()=>{
+  const k=b.dataset.k;if(sid)kev(k,k,0,VK[k],k==='Enter'?'\r':undefined);
+  if(k==='Backspace'){$('txt').value=$('txt').value.slice(0,-1);prev=$('txt').value}
+  if(k==='Enter'){$('txt').value='';prev=''}
+});
+
+/* ---- navigation ---- */
+function go(){
+  let v=$('addr').value.trim();if(!v||!sid)return;
+  if(!/^[a-z]+:\/\//i.test(v))v=/^[\w-]+(\.[\w-]+)+(\/|$)/.test(v)?'https://'+v:'https://www.google.com/search?q='+encodeURIComponent(v);
+  userNav();send('Page.navigate',{url:v}).catch(e=>err(e.message));
+}
+$('addr').onkeydown=e=>{if(e.key==='Enter')go()};
+const hist=d=>(userNav(),sid)&&send('Runtime.evaluate',{expression:d>0?'history.forward()':'history.back()'}).catch(()=>{});
+$('bk').onclick=()=>hist(-1);$('fw').onclick=()=>hist(1);
+$('rl').onclick=()=>sid&&send('Page.reload').catch(()=>{});
+$('go').onclick=()=>{
+  if(ws){intentional=true;
+    saveCookies()
+      .then(()=>Promise.race([send('Browser.close',{},false).catch(()=>{}),new Promise(r=>setTimeout(r,1500))]))
+      .then(()=>{ls.del(epKey());disconnect();$('go').textContent='接続'})}
+  else connect();
+};
+setInterval(()=>{$('go').textContent=ws?'切断':'接続'},500);
+$('qual').onchange=applyView;$('fsb').onclick=()=>$('fs').onclick();
+$('dev').onchange=async()=>{await applyView();if(sid)send('Page.reload').catch(()=>{})};
+$('cfg').onclick=()=>$('sdlg').showModal();$('scl').onclick=()=>$('sdlg').close();
+function setTop(o){$('top').hidden=!o;$('tg').setAttribute('aria-pressed',String(o));ls.set('cm_top',o)}
+$('tg').onclick=()=>setTop($('top').hidden);
+setTop(ls.get('cm_top',true));
+$('lk').value=ls.get('cm_lock','0');$('rvs').hidden=!lockOn();
+$('lk').onchange=()=>{
+  ls.set('cm_lock',$('lk').value);
+  if(lockOn()){pin=lastUrl||$('addr').value||'';ls.set('cm_pin',pin)}
+  $('rvs').hidden=!lockOn();
+};
+$('fs').onclick=()=>{const s=$('stage');(s.requestFullscreen||s.webkitRequestFullscreen||(()=>{})).call(s)};
+
+const cur=ls.get('cm_cur',null);if(cur&&ls.get('cm_users',{})[cur])setUser(cur);
+</script>
+</body>
+</html>
